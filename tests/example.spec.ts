@@ -1,6 +1,13 @@
 import { test, expect } from "@playwright/test";
 
 test("open playwright site", async ({ page }) => {
+  // actions
   await page.goto("https://playwright.dev/");
-  await expect(page.getByText("Get started")).toBeVisible();
+
+  // locator
+  const buttonGetStarted = page.getByText("Get started");
+
+ await buttonGetStarted.click();
+  // expect/verification
+  await expect(buttonGetStarted).toBeVisible();
 });
