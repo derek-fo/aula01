@@ -9,5 +9,4 @@ test("open playwright site", async ({ page }) => {
 
  await buttonGetStarted.click();
   // expect/verification
-  await expect(buttonGetStarted).toBeVisible();
-});
+  await expect(page).toHaveURL("https://playwright.dev/docs/intro")});
