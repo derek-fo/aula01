@@ -1,12 +1,24 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-test("open playwright site", async ({ page }) => {
+test("open playwright site", async ({ page }: { page: Page }) => {
   // actions
   await page.goto("https://playwright.dev/");
 
   // locator
   const buttonGetStarted = page.getByText("Get started");
 
- await buttonGetStarted.click();
+  await buttonGetStarted.click();
+
   // expect/verification
-  await expect(page).toHaveURL("https://playwright.dev/docs/intro")});
+  await expect(page).toHaveURL("https://playwright.dev/docs/intro");
+});
+
+test("open playwright site and click on get started button", async ({ page }: { page: Page }) => {
+  await page.goto("https://playwright.dev/");
+  
+  await page.locator('[class="getStarted_Sjon"]').click()
+
+  const getStartedPath = await page.url();
+  await expect(getStartedPath).toBe("https://playwright.dev/docs/intro");
+
+});
