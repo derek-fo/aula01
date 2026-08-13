@@ -1,21 +1,41 @@
 import { test, expect } from '@playwright/test';
 
-test('Crawler: Mapear páginas 404 e downloads quebrados', async ({ page, request }) => {
-  // Aumenta o timeout do teste
-  test.setTimeout(3000000); // 20 minutos
+test('Crawler: Mapear páginas 404 e downloads quebrados na Produção', async ({ page, request }) => {
+  // Aumenta o timeout do teste (mantendo alto para garantir que varra o portal inteiro)
+  test.setTimeout(3000000); 
 
-  const urlInicial = 'https://transparenciahomolog.coinpel.com.br/';
-  const dominioEstrito = 'transparenciahomolog.coinpel.com.br';
+  // ==========================================
+  // 1. ATUALIZAÇÃO DO NOVO SITE (PRODUÇÃO)
+  // ==========================================
+  const urlInicial = 'https://transparencia.pelotas.com.br/';
+  const dominioEstrito = 'transparencia.pelotas.com.br';
 
   const paginasVisitadas = new Set<string>();
   const filaParaVisitar: string[] = [urlInicial];
 
-  // Lista específica para acumular TUDO que der erro (Páginas 404/500 ou Downloads falhos)
   const relatorioErros: Array<{ url: string; tipo: string; statusOuErro: string | number }> = [];
   const relatorioSucesso: Array<{ url: string; tipo: string; status: number }> = [];
 
-  console.log(`🚀 Iniciando Crawler com detecção de 404 e falhas a partir de: ${urlInicial}\n`);
+  console.log(`Iniciando Crawler na Produção a partir de: ${urlInicial}\n`);
 
+  // ==========================================
+  // 2. BLOQUEIO DE RECURSOS (Para máxima velocidade)
+  // ==========================================
+  await page.route('**/*', (route) => {
+    const tipo = route.request().resourceType();
+    
+    // ATENÇÃO: Se o site novo não extrair nenhum link e fechar rápido, 
+    // significa que ele depende de JS. Nesse caso, remova a palavra 'script' abaixo!
+    if (['image', 'stylesheet', 'font', 'media', 'script'].includes(tipo)) {
+      route.abort(); // Cancela imagens, CSS, etc.
+    } else {
+      route.continue(); // Permite HTML e requisições
+    }
+  });
+
+  // ==========================================
+  // 3. LOOP DO CRAWLER
+  // ==========================================
   while (filaParaVisitar.length > 0) {
     const urlAtual = filaParaVisitar.shift()!;
 
@@ -24,14 +44,15 @@ test('Crawler: Mapear páginas 404 e downloads quebrados', async ({ page, reques
 
     console.log(`📁 [Processando ${paginasVisitadas.size} | Restante na Fila: ${filaParaVisitar.length}] URL: ${urlAtual}`);
 
-    // Verifica se a URL é de um arquivo estático
-    const eArquivo = urlAtual.match(/\.(pdf|xml|xls|xlsx|doc|docx|zip|csv|png|jpg)$/i);
+    // Verifica se a URL é de um arquivo estático OU rota que força download (/print, /imprimir, /download)
+    const eArquivo = urlAtual.match(/\.(pdf|xml|xls|xlsx|doc|docx|zip|csv|png|jpg)$/i) || 
+                     urlAtual.includes('/print') || 
+                     urlAtual.includes('/imprimir') || 
+                     urlAtual.includes('/download');
 
     if (eArquivo) {
-      // ==========================================
-      // 1. CHECAGEM DE ARQUIVOS (PDF, XLS, XML)
-      // ==========================================
       try {
+        // Checagem HTTP super rápida para arquivos
         const response = await request.head(urlAtual, { timeout: 8000 }).catch(() => null);
         const statusCode = response ? response.status() : 0;
 
@@ -47,20 +68,16 @@ test('Crawler: Mapear páginas 404 e downloads quebrados', async ({ page, reques
       }
 
     } else {
-      // ==========================================
-      // 2. NAVEGAÇÃO DE PÁGINAS (Com checagem de 404/500)
-      // ==========================================
       try {
+        // Acesso para páginas Web
         const response = await page.goto(urlAtual, { waitUntil: 'domcontentloaded', timeout: 12000 });
         const statusCode = response ? response.status() : 0;
 
-        // SE A PÁGINA FOR 404, 500 OU NÃO RESPONDER:
+        // Se a página for 404, 500 ou não responder:
         if (!response || statusCode >= 400) {
           console.error(`  ❌ PÁGINA COM ERRO (${statusCode}): ${urlAtual}`);
           relatorioErros.push({ url: urlAtual, tipo: 'Página Web (Erro HTTP)', statusOuErro: statusCode });
-          
-          // Se deu 404/500, não tenta extrair os links de dentro dela, pula para a próxima!
-          continue; 
+          continue; // Pula a extração de links se a página estiver quebrada
         }
 
         relatorioSucesso.push({ url: urlAtual, tipo: 'Página Web', status: statusCode });
@@ -72,10 +89,8 @@ test('Crawler: Mapear páginas 404 e downloads quebrados', async ({ page, reques
           return anchors
             .map(a => a.href)
             .filter(href => {
-              // 1. Filtro rígido de subdomínio (descarta facebook, projus, etc.)
+              // O DOMÍNIO AGORA É 'transparencia.pelotas.com.br'
               const eDoSubdominio = href.includes(dominio);
-              
-              // 2. Filtro de protocolos irrelevantes
               const eValido = !href.startsWith('mailto:') && 
                                !href.startsWith('tel:') && 
                                !href.includes('#');
@@ -84,7 +99,6 @@ test('Crawler: Mapear páginas 404 e downloads quebrados', async ({ page, reques
             });
         }, dominioEstrito);
 
-        // Adiciona à fila de varredura
         for (const link of novosLinks) {
           if (!paginasVisitadas.has(link) && !filaParaVisitar.includes(link)) {
             filaParaVisitar.push(link);
@@ -102,19 +116,18 @@ test('Crawler: Mapear páginas 404 e downloads quebrados', async ({ page, reques
   // RELATÓRIOS FINAIS
   // ==========================================
   console.log('\n========================================');
-  console.log('📊 RESUMO DO MAPEAMENTO');
+  console.log('📊 RESUMO DO MAPEAMENTO (PRODUÇÃO)');
   console.log('========================================');
   console.log(`Total de URLs processadas: ${paginasVisitadas.size}`);
   console.log(`Sucessos: ${relatorioSucesso.length}`);
   console.log(`Erros (404 / Downloads falhos): ${relatorioErros.length}`);
 
   if (relatorioErros.length > 0) {
-    console.log('\n❌ TABELA DE ERROS E ENTRADAS COM FALHA (404/Downloads):');
+    console.log('\n❌ TABELA DE ERROS E ENTRADAS COM FALHA:');
     console.table(relatorioErros);
   } else {
-    console.log('\n🎉 Nenhuma página 404 ou download quebrado foi encontrado!');
+    console.log('\n🎉 Nenhuma página 404 ou download quebrado foi encontrado na produção!');
   }
 
-  // Falha o teste no final para notificar no dashboard de QA se houver falhas encontradas
   expect(relatorioErros, `O crawler encontrou ${relatorioErros.length} links quebrados/404.`).toHaveLength(0);
 });
